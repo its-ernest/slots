@@ -7,9 +7,10 @@ import (
 
 // Pool16 is a fixed-capacity memory pool storing up to 16 items of type T.
 type Pool16[T any] struct {
-	mu    sync.Mutex
-	items [16]T
-	mask  uint16
+	mu     sync.Mutex
+	items  [16]T
+	groups [16]TaskGroup
+	mask   uint16
 }
 
 // Cap returns the fixed capacity of the pool (16).
@@ -53,7 +54,7 @@ func (p *Pool16[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 	var zero T
 	*valPtr = zero
 
-	var group TaskGroup
+	group := &p.groups[idx]
 	group.wg.Add(1)
 
 	func() {
@@ -68,7 +69,7 @@ func (p *Pool16[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 			p.mu.Unlock()
 		}()
 
-		fn(valPtr, &group)
+		fn(valPtr, group)
 	}()
 
 	return true
@@ -76,9 +77,10 @@ func (p *Pool16[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 
 // Pool64 is a fixed-capacity memory pool storing up to 64 items of type T.
 type Pool64[T any] struct {
-	mu    sync.Mutex
-	items [64]T
-	mask  uint64
+	mu     sync.Mutex
+	items  [64]T
+	groups [64]TaskGroup
+	mask   uint64
 }
 
 // Cap returns the fixed capacity of the pool (64).
@@ -120,7 +122,7 @@ func (p *Pool64[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 	var zero T
 	*valPtr = zero
 
-	var group TaskGroup
+	group := &p.groups[idx]
 	group.wg.Add(1)
 
 	func() {
@@ -135,7 +137,7 @@ func (p *Pool64[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 			p.mu.Unlock()
 		}()
 
-		fn(valPtr, &group)
+		fn(valPtr, group)
 	}()
 
 	return true
@@ -143,9 +145,10 @@ func (p *Pool64[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 
 // Pool256 is a fixed-capacity memory pool storing up to 256 items of type T.
 type Pool256[T any] struct {
-	mu    sync.Mutex
-	items [256]T
-	mask  [4]uint64
+	mu     sync.Mutex
+	items  [256]T
+	groups [256]TaskGroup
+	mask   [4]uint64
 }
 
 // Cap returns the fixed capacity of the pool (256).
@@ -195,7 +198,7 @@ func (p *Pool256[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 	var zero T
 	*valPtr = zero
 
-	var group TaskGroup
+	group := &p.groups[idx]
 	group.wg.Add(1)
 
 	func() {
@@ -210,7 +213,7 @@ func (p *Pool256[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 			p.mu.Unlock()
 		}()
 
-		fn(valPtr, &group)
+		fn(valPtr, group)
 	}()
 
 	return true
@@ -218,9 +221,10 @@ func (p *Pool256[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 
 // Pool1024 is a fixed-capacity memory pool storing up to 1024 items of type T.
 type Pool1024[T any] struct {
-	mu    sync.Mutex
-	items [1024]T
-	mask  [16]uint64
+	mu     sync.Mutex
+	items  [1024]T
+	groups [1024]TaskGroup
+	mask   [16]uint64
 }
 
 // Cap returns the fixed capacity of the pool (1024).
@@ -270,7 +274,7 @@ func (p *Pool1024[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 	var zero T
 	*valPtr = zero
 
-	var group TaskGroup
+	group := &p.groups[idx]
 	group.wg.Add(1)
 
 	func() {
@@ -285,7 +289,7 @@ func (p *Pool1024[T]) With(fn func(value *T, tasks *TaskGroup)) bool {
 			p.mu.Unlock()
 		}()
 
-		fn(valPtr, &group)
+		fn(valPtr, group)
 	}()
 
 	return true

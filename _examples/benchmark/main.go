@@ -4,8 +4,10 @@ package main
 // Usage: go run ./_examples/benchmark [-n 200000] [-workers 8]
 //        go run ./_examples/benchmark -n 2000000 -workers 16
 //
-// Caveats: closure captures in slots.With may allocate; numbers are
-// per-op wall time + total Mallocs delta, not a substitute for
+// Caveats: heap scenario forces a real escape (lastHeap) so it isn't
+// optimized away. slots is 0 mallocs/op: the TaskGroup lives inside the
+// slot instead of escaping per call. TaskGroup.Go still allocates a
+// goroutine (not exercised here). Not a substitute for
 // `go test -bench=.` (see _examples/README.md).
 
 import (
