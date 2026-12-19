@@ -225,3 +225,128 @@ func BenchmarkInvHeapSerialBigNoSink(b *testing.B) {
 		invTouchBigNS(p, i)
 	}
 }
+
+// ---- strategy comparison: padded words, 64-byte stride ----
+const invStride = 64
+
+type invWord struct {
+	v atomic.Uint64
+	_ [invStride - 8]byte
+}
+
+type invStrat struct {
+	w [16]invWord
+	n invWord
+}
+
+func (p *invStrat) rel(i int) { p.w[i>>6].v.And(^(uint64(1) << uint(i&63))) }
+
+// A: first-fit; retry the same word until it fills, then move on.
+func (p *invStrat) acqFirst(nw int) (int, bool) {
+	for i := 0; i < nw; i++ {
+		for {
+			m := p.w[i].v.Load()
+			free := ^m
+			if free == 0 {
+				break
+			}
+			b := bits.TrailingZeros64(free)
+			if p.w[i].v.CompareAndSwap(m, m|(uint64(1)<<uint(b))) {
+				return i<<6 + b, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// B: on CAS failure move to the next word; retry failed words next pass.
+func (p *invStrat) acqAdaptive(nw int) (int, bool) {
+	for {
+		allFull := true
+		for i := 0; i < nw; i++ {
+			m := p.w[i].v.Load()
+			free := ^m
+			if free == 0 {
+				continue
+			}
+			allFull = false
+			b := bits.TrailingZeros64(free)
+			if p.w[i].v.CompareAndSwap(m, m|(uint64(1)<<uint(b))) {
+				return i<<6 + b, true
+			}
+		}
+		if allFull {
+			return 0, false
+		}
+	}
+}
+
+// C: rotate the starting word via a shared counter.
+func (p *invStrat) acqRotate(nw int) (int, bool) {
+	mask := uint32(nw - 1)
+	start := int(p.n.v.Add(1)) & int(mask)
+	for {
+		allFull := true
+		for k := 0; k < nw; k++ {
+			i := (start + k) & int(mask)
+			m := p.w[i].v.Load()
+			free := ^m
+			if free == 0 {
+				continue
+			}
+			allFull = false
+			b := bits.TrailingZeros64(free)
+			if p.w[i].v.CompareAndSwap(m, m|(uint64(1)<<uint(b))) {
+				return i<<6 + b, true
+			}
+		}
+		if allFull {
+			return 0, false
+		}
+		start = int(p.n.v.Add(1)) & int(mask)
+	}
+}
+
+var invSt invStrat
+
+func invStratBench(b *testing.B, nw int, acq func(int) (int, bool)) {
+	b.RunParallel(func(pb *testing.PB) {
+		var sum int
+		for pb.Next() {
+			idx, _ := acq(nw)
+			invSt.rel(idx)
+			sum += idx
+		}
+		invSink.Add(int64(sum))
+	})
+}
+
+func BenchmarkInvStratA_4w(b *testing.B)  { invStratBench(b, 4, invSt.acqFirst) }
+func BenchmarkInvStratB_4w(b *testing.B)  { invStratBench(b, 4, invSt.acqAdaptive) }
+func BenchmarkInvStratC_4w(b *testing.B)  { invStratBench(b, 4, invSt.acqRotate) }
+func BenchmarkInvStratA_16w(b *testing.B) { invStratBench(b, 16, invSt.acqFirst) }
+func BenchmarkInvStratB_16w(b *testing.B) { invStratBench(b, 16, invSt.acqAdaptive) }
+func BenchmarkInvStratC_16w(b *testing.B) { invStratBench(b, 16, invSt.acqRotate) }
+
+func (p *invStrat) relCAS(i int) {
+	bit := ^(uint64(1) << uint(i&63))
+	w := &p.w[i>>6].v
+	for {
+		m := w.Load()
+		if w.CompareAndSwap(m, m&bit) {
+			return
+		}
+	}
+}
+
+func BenchmarkInvStratC_4wCASrel(b *testing.B) {
+	b.RunParallel(func(pb *testing.PB) {
+		var sum int
+		for pb.Next() {
+			idx, _ := invSt.acqRotate(4)
+			invSt.relCAS(idx)
+			sum += idx
+		}
+		invSink.Add(int64(sum))
+	})
+}
