@@ -23,7 +23,7 @@ import (
 
 type Item struct {
 	ID      int64
-	Payload [1024]byte // ~1 KiB, pointer-free
+	Payload [1024 * 2]byte // ~1 KiB, pointer-free
 }
 
 var sink atomic.Int64
