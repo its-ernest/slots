@@ -1,14 +1,15 @@
-package main
-
 // Manual benchmark: heap vs slots vs sync.Pool, serial + parallel.
 // Usage: go run ./_examples/benchmark [-n 200000] [-workers 8]
-//        go run ./_examples/benchmark -n 2000000 -workers 16
+//
+//	go run ./_examples/benchmark -n 2000000 -workers 16
 //
 // Caveats: heap scenario forces a real escape (lastHeap) so it isn't
 // optimized away. slots is 0 mallocs/op: the TaskGroup lives inside the
 // slot instead of escaping per call. TaskGroup.Go still allocates a
-// goroutine (not exercised here). Not a substitute for
-// `go test -bench=.` (see _examples/README.md).
+// goroutine (not exercised here). Every touch calls a shared atomic sink,
+// which inflates parallel timings for all scenarios equally. Not a
+// substitute for `go test -bench=.` (see _examples/README.md).
+package main
 
 import (
 	"flag"
@@ -23,7 +24,7 @@ import (
 
 type Item struct {
 	ID      int64
-	Payload [1024 * 2]byte // ~1 KiB, pointer-free
+	Payload [1024]byte // ~1 KiB, pointer-free
 }
 
 var sink atomic.Int64

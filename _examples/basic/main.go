@@ -1,3 +1,6 @@
+// Command basic is a small end-to-end demonstration of slots: reuse of a
+// pooled Request, asynchronous work registered on the TaskGroup, capacity
+// exhaustion returning false, and zeroing of slots between uses.
 package main
 
 import (

@@ -1,31 +1,24 @@
 # slots
 
-**Fixed-capacity, reusable memory pools for Go and TinyGo.**
+**Fixed-capacity, reusable memory pools for Go**
 
-`slots` provides type-safe storage with automatic, scope-based reclamation.
+`slots` lets you reuse memory instead of repeatedly allocating new objects.
 
-Allocate an object, use it within a callback, and let the pool reclaim its storage when the work is complete.
+Less allocation means less garbage for Go's garbage collector to handle.
 
-No manual backing arrays. No `Free()`. No constructor boilerplate.
+Slots provides:
+- Fixed-capacity, type-safe storage
+- Automatic cleanup and reuse without triggering GC
+- Concurrent access using atomic operations
+- Task groups for asynchronous works and objects that need to exist across function lifetimes, without heap allocations
+- Zero allocations on the `With()` path
 
-The goal is simple: reduce unnecessary allocations and GC pressure through predictable, reusable storage.
-
-`slots` doesn't replace Go's garbage collector. It provides another storage strategy when fixed capacity makes sense.
-
-## Features
-
-- **Fixed capacity:** Storage never grows automatically.
-- **Zero-value ready:** Declare a pool and use it immediately.
-- **Automatic reclamation:** Slots become reusable after their work completes.
-- **Task groups:** Coordinate asynchronous work without manually managing a `WaitGroup`.
-- **Type-safe:** Each pool stores one data type.
-- **Concurrency-aware:** Multiple goroutines can use the same pool.
-- **Zero dependencies:** No external packages.
+Slots doesn't disable Go's garbage collector or eliminate GC pauses across your application.
 
 ## Installation
 
 ```bash
-go get github.com/its-ernest/slots
+go get github.com/its-ernest/slots@latest
 ```
 
 ## Quick Start
@@ -40,14 +33,23 @@ type User struct {
     Name string
 }
 
+// Create a pool that can hold up to 64 users at once.
 var users slots.Pool64[User]
 
 func main() {
+    // Acquire a slot and use it inside With().
     ok := users.With(func(u *User, tasks *slots.TaskGroup) {
         u.ID = 1
         u.Name = "Ernest"
 
-        println(u.Name)
+        // Use tasks.Go() for work that needs to run
+        // in a separate goroutine.
+        tasks.Go(func() {
+            println(u.Name)
+        })
+
+        // The slot is reclaimed after the callback
+        // and all registered tasks finish.
     })
 
     if !ok {
@@ -56,112 +58,48 @@ func main() {
 }
 ```
 
-When the callback finishes, its slot is cleared and made available for reuse.
+When the callback finishes, the slot is cleared and becomes available for reuse.
 
-## Asynchronous Work
+## Documentation
 
-`slots` provides `TaskGroup` to manage asynchronous operations that use pooled objects.
+- [How Slots Works](docs/how-it-works.md)
+- [Usage and Examples](docs/usage.md)
+- [API Reference](docs/api.md)
+- [Design and Limitations](docs/design.md)
+- [Static Linter (`slotscheck`)](tools/README.md)
 
-```go
-users.With(func(u *User, tasks *slots.TaskGroup) {
-    tasks.Go(func() {
-        processA(u)
-    })
+## Linter
 
-    tasks.Go(func() {
-        processB(u)
-    })
-})
+The repository includes `slotscheck`, a `go/analysis` static analyzer in an
+isolated nested module under `tools/` (the library itself keeps zero
+dependencies). It warns when a pooled object may escape its `With()` lifetime:
+untracked goroutines, channel sends, globals or outer variables, retained
+closures, and helpers that do any of those.
+
+```bash
+go -C tools install ./cmd/slotscheck
+
+slotscheck ./...
+# or, as a go vet tool:
+go vet -vettool="$(command -v slotscheck)" ./...
 ```
 
-The callback waits for all registered tasks, including their registered child tasks, before reclaiming the slot.
+See [tools/README.md](tools/README.md) for the rules, limitations, and
+examples.
 
-Tasks can register additional work:
+## Capacity
 
-```go
-func processA(u *User, tasks *slots.TaskGroup) {
-    tasks.Go(func() {
-        processB(u)
-    })
-}
-```
-
-Only work registered through the task group is tracked. Do not launch untracked goroutines that retain the pooled object.
-
-## Choosing a Pool
-
-```go
-var small slots.Pool16[User]
-var users slots.Pool64[User]
-var sessions slots.Pool256[Session]
-var requests slots.Pool1024[Request]
-```
-
-Each pool has independent storage and capacity.
-
-Choose a capacity based on the maximum number of simultaneously active objects.
-
-## API
-
-### Pools
-
-| Type | Capacity |
+| Pool | Slots |
 |---|---:|
 | `Pool16[T]` | 16 |
 | `Pool64[T]` | 64 |
 | `Pool256[T]` | 256 |
 | `Pool1024[T]` | 1024 |
 
-### Methods
+Choose a pool based on the maximum number of objects you expect to use simultaneously.
 
-| Method | Description |
-|---|---|
-| `With(fn)` | Acquires a slot, runs the callback and reclaims the slot. |
-| `Len()` | Returns the number of occupied slots. |
-| `Cap()` | Returns the fixed capacity. |
+When a pool is full, `With()` returns `false`.
 
-`With()` returns `false` when the pool is full.
 
-### TaskGroup
-
-| Method | Description |
-|---|---|
-| `Go(fn)` | Starts and tracks an asynchronous task. |
-
-Task groups are provided by `With()`. Developers do not need to create or manage them manually.
-
-## Design Notes
-
-- Pools never grow automatically.
-- Each pool stores one data type.
-- Ordinary Go types are supported, including strings, slices and pointers.
-- Pointer-free types can reduce GC scanning overhead.
-- Pooled pointers must not escape their callback lifetime.
-- All asynchronous users must be registered with the task group.
-- Task registration must happen from the callback or an already registered task.
-- The pool does not protect against concurrent modifications to the same object.
-
-## Verification
-
-```bash
-go test ./...
-go test -race ./...
-go test -bench=. ./...
-go test -gcflags="-m" ./...
-```
-
-TinyGo compatibility:
-
-```bash
-tinygo build -gc=none ./examples/basic
-```
-
-## Philosophy
-
-Not every Go allocation needs to be avoided.
-
-But some workloads benefit from knowing exactly how much reusable storage they have and when that storage becomes available again.
-
-That's what `slots` is for.
-
-**Allocate. Use. Complete. Reclaim. Reuse.**
+There is no GC triggers on `slots`. Reclamation is done automatically. 
+Objects in slots can exist across other functions with the help of TaskGroup instead of handing it off to GC. 
